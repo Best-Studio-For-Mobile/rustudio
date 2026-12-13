@@ -12,7 +12,7 @@ use crate::android_bridge::{self, HapticKind};
 use crate::app::Editor;
 use crate::mobile_ui::ActionToastTone;
 
-use super::{VfxClass, VfxSpec, VfxStudioAction};
+use super::{VfxClass, VfxSpec, VfxStudioAction, VfxStudioState};
 
 impl Editor {
     /// Resolves the best parent for a newly inserted VFX instance:
@@ -65,13 +65,16 @@ impl Editor {
         })
     }
 
-    fn spawn_vfx_layer(&mut self, spec: &VfxSpec, parent: Ref) -> Option<Ref> {
+    fn spawn_vfx_layer(
+        &mut self,
+        spec: &VfxSpec,
+        parent: Ref,
+        auto_attach_endpoints: bool,
+    ) -> Option<Ref> {
         let created = self.insert_child_and_find(spec.class.class_name(), parent)?;
 
         // Auto-create Attachment0 & Attachment1 for Beam and Trail so they render immediately.
-        if matches!(spec.class, VfxClass::Beam | VfxClass::Trail)
-            && self.mobile_ui.vfx_studio.auto_attach_endpoints
-        {
+        if matches!(spec.class, VfxClass::Beam | VfxClass::Trail) && auto_attach_endpoints {
             if let (Some(a0), Some(a1)) = (
                 self.insert_child_and_find("Attachment", parent),
                 self.insert_child_and_find("Attachment", parent),
@@ -264,15 +267,17 @@ impl Editor {
     pub fn handle_vfx_studio_actions(
         &mut self,
         ctx: &egui::Context,
+        state: &mut VfxStudioState,
         actions: Vec<VfxStudioAction>,
     ) {
+        let auto_attach = state.auto_attach_endpoints;
         for action in actions {
             match action {
                 VfxStudioAction::InsertInstance(spec) => {
                     android_bridge::haptic(HapticKind::Click);
                     let parent = self.resolve_vfx_host_parent();
-                    if let Some(created) = self.spawn_vfx_layer(&spec, parent) {
-                        self.mobile_ui.vfx_studio.active_ref = Some(created);
+                    if let Some(created) = self.spawn_vfx_layer(&spec, parent, auto_attach) {
+                        state.active_ref = Some(created);
                         self.show_mobile_toast(
                             "sparkles",
                             format!("Inserted {}", spec.class),
@@ -285,14 +290,14 @@ impl Editor {
                     let parent = self.resolve_vfx_host_parent();
                     let mut first_ref = None;
                     for layer in &layers {
-                        if let Some(r) = self.spawn_vfx_layer(layer, parent) {
+                        if let Some(r) = self.spawn_vfx_layer(layer, parent, auto_attach) {
                             if first_ref.is_none() {
                                 first_ref = Some(r);
                             }
                         }
                     }
                     if let Some(r) = first_ref {
-                        self.mobile_ui.vfx_studio.active_ref = Some(r);
+                        state.active_ref = Some(r);
                     }
                     self.show_mobile_toast(
                         "sparkles",
@@ -301,9 +306,7 @@ impl Editor {
                     );
                 }
                 VfxStudioAction::UpdateSelected(spec) => {
-                    let target = self
-                        .mobile_ui
-                        .vfx_studio
+                    let target = state
                         .active_ref
                         .filter(|&r| self.game.doc.exists(r))
                         .or_else(|| self.game.doc.selection.first().copied());
@@ -313,9 +316,7 @@ impl Editor {
                 }
                 VfxStudioAction::EmitBurst { count } => {
                     android_bridge::haptic(HapticKind::Click);
-                    let target = self
-                        .mobile_ui
-                        .vfx_studio
+                    let target = state
                         .active_ref
                         .filter(|&r| self.game.doc.exists(r))
                         .or_else(|| self.game.doc.selection.first().copied());
@@ -325,7 +326,7 @@ impl Editor {
                             rbx_dom_weak::ustr("Enabled"),
                             Variant::Bool(true),
                         );
-                        if self.mobile_ui.vfx_studio.selected.rate <= 0.1 {
+                        if state.selected.rate <= 0.1 {
                             self.game.doc.set_prop_live(
                                 r,
                                 rbx_dom_weak::ustr("Rate"),
@@ -341,9 +342,7 @@ impl Editor {
                 }
                 VfxStudioAction::ClearParticles => {
                     android_bridge::haptic(HapticKind::Tick);
-                    let target = self
-                        .mobile_ui
-                        .vfx_studio
+                    let target = state
                         .active_ref
                         .filter(|&r| self.game.doc.exists(r))
                         .or_else(|| self.game.doc.selection.first().copied());
@@ -354,20 +353,18 @@ impl Editor {
                             Variant::Bool(false),
                         );
                     }
-                    self.mobile_ui.vfx_studio.selected.enabled = false;
+                    state.selected.enabled = false;
                     self.show_mobile_toast("sparkles", "Cleared VFX", ActionToastTone::Neutral);
                 }
                 VfxStudioAction::SetPreviewPlaying(playing) => {
                     android_bridge::haptic(HapticKind::Tick);
-                    let target = self
-                        .mobile_ui
-                        .vfx_studio
+                    let target = state
                         .active_ref
                         .filter(|&r| self.game.doc.exists(r))
                         .or_else(|| self.game.doc.selection.first().copied());
                     if let Some(r) = target {
                         let ts = if playing {
-                            self.mobile_ui.vfx_studio.selected.time_scale.max(0.01)
+                            state.selected.time_scale.max(0.01)
                         } else {
                             0.0
                         };
