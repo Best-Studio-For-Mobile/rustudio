@@ -1,49 +1,55 @@
+use egui::{Align2, Color32, CornerRadius, Frame, Margin, Pos2, Rect, Sense, Vec2};
+
 use super::presets::builtin_presets;
 use super::{
     NormalId, RgbColor, SheetSnap, VfxCategory, VfxClass, VfxSpec, VfxStudioAction,
     VfxStudioState,
 };
 
-const TOUCH_BTN_HEIGHT: f32 = 40.0;
+const TOUCH_BTN_HEIGHT: f32 = 38.0;
 
-/// Renders the floating viewport Emit pill + collapsible Mobile VFX Studio bottom sheet.
-/// Returns all actions triggered this frame for `app.rs` to apply to the DataModel/Renderer.
+/// Renders the floating viewport Emit pill + collapsible Mobile VFX Studio bottom sheet
+/// as positioned `egui::Area`s so they layer cleanly above the full-bleed 3D CentralPanel.
 pub fn show_mobile_vfx_studio(
     ctx: &egui::Context,
     state: &mut VfxStudioState,
+    screen: Rect,
+    insets: [f32; 4],
 ) -> Vec<VfxStudioAction> {
     let mut actions = Vec::new();
 
-    // 1. Floating 1-tap Emit & Clear bar (always reachable when a ParticleEmitter is active)
-    if state.selected.class.supports_emit() {
+    // 1. Floating 1-tap Emit & Clear pill whenever the VFX Studio is open on a ParticleEmitter
+    if state.open && state.selected.class.supports_emit() {
+        let top_y = screen.min.y + insets[1].max(6.0) + 54.0;
         egui::Area::new(egui::Id::new("mobile_vfx_emit_pill"))
-            .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 56.0))
+            .order(egui::Order::Foreground)
+            .anchor(Align2::CENTER_TOP, Vec2::new(0.0, top_y))
             .show(ctx, |ui| {
-                egui::Frame::popup(ui.style())
-                    .rounding(egui::Rounding::same(18.0))
-                    .inner_margin(egui::Margin::symmetric(10.0, 6.0))
+                Frame::popup(ui.style())
+                    .corner_radius(CornerRadius::same(18))
+                    .inner_margin(Margin::symmetric(10, 6))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             if ui
-                                .add_sized([54.0, 34.0], egui::Button::new("Emit 1"))
+                                .add_sized([56.0, 32.0], egui::Button::new("Emit 1"))
                                 .clicked()
                             {
                                 actions.push(VfxStudioAction::EmitBurst { count: 1 });
                             }
                             if ui
-                                .add_sized([62.0, 34.0], egui::Button::new("Emit 10"))
+                                .add_sized([64.0, 32.0], egui::Button::new("Emit 10"))
                                 .clicked()
                             {
                                 actions.push(VfxStudioAction::EmitBurst { count: 10 });
                             }
                             if ui
-                                .add_sized([62.0, 34.0], egui::Button::new("Emit 50"))
+                                .add_sized([64.0, 32.0], egui::Button::new("Emit 50"))
                                 .clicked()
                             {
                                 actions.push(VfxStudioAction::EmitBurst { count: 50 });
                             }
                             if ui
-                                .add_sized([56.0, 34.0], egui::Button::new("Clear"))
+                                .add_sized([56.0, 32.0], egui::Button::new("Clear"))
                                 .clicked()
                             {
                                 actions.push(VfxStudioAction::ClearParticles);
@@ -57,91 +63,122 @@ pub fn show_mobile_vfx_studio(
         return actions;
     }
 
-    let screen_h = ctx.screen_rect().height();
+    let safe_l = screen.min.x + insets[0].max(6.0);
+    let safe_r = screen.max.x - insets[2].max(6.0);
+    let safe_b = screen.max.y - insets[3].max(8.0);
+    let safe_t = screen.min.y + insets[1].max(6.0) + 48.0;
+    let sheet_w = (safe_r - safe_l).max(260.0);
+    let max_h = (safe_b - safe_t).max(160.0);
     let target_h = match state.snap {
-        SheetSnap::Collapsed => 60.0,
-        SheetSnap::Half => (screen_h * 0.44).clamp(240.0, 460.0),
-        SheetSnap::Full => (screen_h * 0.84).max(360.0),
+        SheetSnap::Collapsed => 56.0,
+        SheetSnap::Half => (screen.height() * 0.46).clamp(220.0, 440.0).min(max_h),
+        SheetSnap::Full => (screen.height() * 0.84).max(320.0).min(max_h),
     };
+    let sheet_rect = Rect::from_min_max(
+        Pos2::new(safe_l, (safe_b - target_h).max(safe_t)),
+        Pos2::new(safe_l + sheet_w, safe_b),
+    );
 
-    egui::TopBottomPanel::bottom("mobile_vfx_studio_sheet")
-        .exact_height(target_h)
+    egui::Area::new(egui::Id::new("mobile_vfx_studio_sheet"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(sheet_rect.min)
+        .default_size(sheet_rect.size())
+        .constrain(false)
+        .interactable(true)
+        .sense(Sense::click_and_drag())
         .show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.heading("VFX Studio");
+            let (rect, _) = ui.allocate_exact_size(sheet_rect.size(), Sense::hover());
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+            child.set_clip_rect(rect);
+            let ui = &mut child;
+            Frame::popup(ui.style())
+                .corner_radius(CornerRadius::same(16))
+                .inner_margin(Margin::same(10))
+                .show(ui, |ui| {
+                    let inner = rect.size() - Vec2::splat(20.0);
+                    ui.set_min_size(Vec2::new(inner.x.max(200.0), inner.y.max(36.0)));
+                    ui.set_max_size(Vec2::new(inner.x.max(200.0), inner.y.max(36.0)));
 
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add_sized([36.0, 32.0], egui::Button::new("X")).clicked() {
-                        state.open = false;
+                    ui.horizontal(|ui| {
+                        ui.heading("VFX Studio");
+
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.add_sized([34.0, 30.0], egui::Button::new("X")).clicked() {
+                                state.open = false;
+                            }
+                            let snap_label = match state.snap {
+                                SheetSnap::Collapsed => "Expand",
+                                SheetSnap::Half => "Full",
+                                SheetSnap::Full => "Mini",
+                            };
+                            if ui.add_sized([58.0, 30.0], egui::Button::new(snap_label)).clicked() {
+                                state.snap = match state.snap {
+                                    SheetSnap::Collapsed => SheetSnap::Half,
+                                    SheetSnap::Half => SheetSnap::Full,
+                                    SheetSnap::Full => SheetSnap::Collapsed,
+                                };
+                            }
+                            let play_label = if state.preview_playing { "Pause" } else { "Play" };
+                            if ui.add_sized([54.0, 30.0], egui::Button::new(play_label)).clicked() {
+                                state.preview_playing = !state.preview_playing;
+                                actions.push(VfxStudioAction::SetPreviewPlaying(state.preview_playing));
+                            }
+                            if ui.add_sized([68.0, 30.0], egui::Button::new(".rbxmx")).clicked() {
+                                let xml = state.selected.to_rbxmx();
+                                let filename = format!("{}.rbxmx", state.selected.name);
+                                state.last_status = Some(format!("Exported {filename}"));
+                                actions.push(VfxStudioAction::ExportRbxmx { filename, xml });
+                            }
+                        });
+                    });
+
+                    if state.snap == SheetSnap::Collapsed {
+                        return;
                     }
-                    let snap_label = match state.snap {
-                        SheetSnap::Collapsed => "Expand",
-                        SheetSnap::Half => "Full",
-                        SheetSnap::Full => "Mini",
-                    };
-                    if ui.add_sized([58.0, 32.0], egui::Button::new(snap_label)).clicked() {
-                        state.snap = match state.snap {
-                            SheetSnap::Collapsed => SheetSnap::Half,
-                            SheetSnap::Half => SheetSnap::Full,
-                            SheetSnap::Full => SheetSnap::Collapsed,
-                        };
-                    }
-                    let play_label = if state.preview_playing { "Pause" } else { "Play" };
-                    if ui.add_sized([56.0, 32.0], egui::Button::new(play_label)).clicked() {
-                        state.preview_playing = !state.preview_playing;
-                        actions.push(VfxStudioAction::SetPreviewPlaying(state.preview_playing));
-                    }
-                    if ui.add_sized([74.0, 32.0], egui::Button::new(".rbxmx")).clicked() {
-                        let xml = state.selected.to_rbxmx();
-                        let filename = format!("{}.rbxmx", state.selected.name);
-                        state.last_status = Some(format!("Exported {filename}"));
-                        actions.push(VfxStudioAction::ExportRbxmx { filename, xml });
-                    }
+
+                    ui.separator();
+
+                    ui.horizontal_wrapped(|ui| {
+                        for (tab, label) in [
+                            (VfxCategory::Presets, "Presets"),
+                            (VfxCategory::All, "Insert"),
+                            (VfxCategory::Particles, "Particles"),
+                            (VfxCategory::Ribbons, "Beams/Trails"),
+                            (VfxCategory::Lights, "Lights"),
+                        ] {
+                            let selected = state.active_tab == tab;
+                            if ui
+                                .add_sized([82.0, 32.0], egui::Button::selectable(selected, label))
+                                .clicked()
+                            {
+                                state.active_tab = tab;
+                            }
+                        }
+                    });
+
+                    ui.add_space(4.0);
+
+                    egui::ScrollArea::vertical()
+                        .id_salt("mobile_vfx_studio_scroll")
+                        .scroll_source(egui::scroll_area::ScrollSource::ALL)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            match state.active_tab {
+                                VfxCategory::Presets => render_presets_tab(ui, state, &mut actions),
+                                _ => {
+                                    render_insert_grid(ui, state, &mut actions);
+                                    ui.add_space(8.0);
+                                    ui.separator();
+                                    render_inspector(ui, state, &mut actions);
+                                }
+                            }
+
+                            if let Some(status) = &state.last_status {
+                                ui.add_space(6.0);
+                                ui.weak(status);
+                            }
+                        });
                 });
-            });
-
-            if state.snap == SheetSnap::Collapsed {
-                return;
-            }
-
-            ui.separator();
-
-            ui.horizontal_wrapped(|ui| {
-                for (tab, label) in [
-                    (VfxCategory::Presets, "Presets"),
-                    (VfxCategory::All, "Insert"),
-                    (VfxCategory::Particles, "Particles"),
-                    (VfxCategory::Ribbons, "Beams/Trails"),
-                    (VfxCategory::Lights, "Lights"),
-                ] {
-                    let selected = state.active_tab == tab;
-                    if ui
-                        .add_sized([82.0, 34.0], egui::SelectableLabel::new(selected, label))
-                        .clicked()
-                    {
-                        state.active_tab = tab;
-                    }
-                }
-            });
-
-            ui.add_space(4.0);
-
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                match state.active_tab {
-                    VfxCategory::Presets => render_presets_tab(ui, state, &mut actions),
-                    _ => {
-                        render_insert_grid(ui, state, &mut actions);
-                        ui.add_space(10.0);
-                        ui.separator();
-                        render_inspector(ui, state, &mut actions);
-                    }
-                }
-
-                if let Some(status) = &state.last_status {
-                    ui.add_space(6.0);
-                    ui.weak(status);
-                }
-            });
         });
 
     actions
@@ -168,12 +205,12 @@ fn render_presets_tab(
         }
 
         let accent = to_color32(preset.accent);
-        egui::Frame::group(ui.style())
-            .rounding(egui::Rounding::same(10.0))
+        Frame::group(ui.style())
+            .corner_radius(CornerRadius::same(10))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let (rect, _) =
-                        ui.allocate_exact_size(egui::vec2(10.0, 42.0), egui::Sense::hover());
+                        ui.allocate_exact_size(Vec2::new(10.0, 40.0), Sense::hover());
                     ui.painter().rect_filled(rect, 4.0, accent);
 
                     ui.vertical(|ui| {
@@ -186,7 +223,7 @@ fn render_presets_tab(
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
-                            .add_sized([82.0, TOUCH_BTN_HEIGHT], egui::Button::new("+ Add"))
+                            .add_sized([78.0, TOUCH_BTN_HEIGHT], egui::Button::new("+ Add"))
                             .clicked()
                         {
                             if let Some(first) = preset.layers.first() {
@@ -296,7 +333,7 @@ fn render_inspector(
                 ui.label("Custom Burst:");
                 ui.add(egui::DragValue::new(&mut state.custom_emit_count).range(1..=500));
                 if ui
-                    .add_sized([88.0, 34.0], egui::Button::new("Emit Burst"))
+                    .add_sized([88.0, 32.0], egui::Button::new("Emit Burst"))
                     .clicked()
                 {
                     actions.push(VfxStudioAction::EmitBurst {
@@ -365,8 +402,8 @@ fn render_inspector(
     }
 }
 
-fn to_color32(c: RgbColor) -> egui::Color32 {
-    egui::Color32::from_rgb(
+fn to_color32(c: RgbColor) -> Color32 {
+    Color32::from_rgb(
         (c.r.clamp(0.0, 1.0) * 255.0) as u8,
         (c.g.clamp(0.0, 1.0) * 255.0) as u8,
         (c.b.clamp(0.0, 1.0) * 255.0) as u8,

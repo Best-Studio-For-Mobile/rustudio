@@ -3,6 +3,8 @@ pub mod presets;
 
 use std::fmt;
 
+use rbx_dom_weak::types::Ref;
+
 /// All supported Roblox Studio VFX & Light instance classes in the Mobile VFX Studio.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum VfxClass {
@@ -445,20 +447,20 @@ impl VfxSpec {
     }
 }
 
-/// Actions emitted by the Mobile VFX Studio panel for `app.rs` / `studio_actions.rs` to execute.
+/// Actions emitted by the Mobile VFX Studio panel for `Editor` to apply to the DataModel.
 #[derive(Clone, Debug)]
 pub enum VfxStudioAction {
-    /// Insert a new VFX instance under the currently selected BasePart/Attachment (or Workspace).
+    /// Insert a new VFX instance under the currently selected BasePart/Attachment (or a new Part in Workspace).
     InsertInstance(VfxSpec),
-    /// Insert a multi-layer VFX preset (e.g. Explosion = Shockwave + Sparks + Smoke + PointLight).
+    /// Insert a multi-layer VFX preset (e.g. Explosion = Shockwave + Smoke + PointLight).
     InsertPreset { preset_id: &'static str, layers: Vec<VfxSpec> },
     /// Apply live property edits to the currently selected VFX instance.
     UpdateSelected(VfxSpec),
     /// 1-tap burst emit (`ParticleEmitter:Emit(count)`).
     EmitBurst { count: u32 },
-    /// Clear all active particles on the selected emitter(s).
+    /// Clear / pause active emission on the selected emitter(s).
     ClearParticles,
-    /// Toggle continuous preview playback in the viewport.
+    /// Toggle continuous preview playback on the active emitter.
     SetPreviewPlaying(bool),
     /// Export the current VFX spec as `.rbxmx` XML.
     ExportRbxmx { filename: String, xml: String },
@@ -474,6 +476,7 @@ pub struct VfxStudioState {
     pub custom_emit_count: u32,
     pub preview_playing: bool,
     pub auto_attach_endpoints: bool,
+    pub active_ref: Option<Ref>,
     pub selected: VfxSpec,
     pub last_status: Option<String>,
 }
@@ -488,6 +491,7 @@ impl Default for VfxStudioState {
             custom_emit_count: 25,
             preview_playing: true,
             auto_attach_endpoints: true,
+            active_ref: None,
             selected: VfxSpec::default_for(VfxClass::ParticleEmitter),
             last_status: None,
         }
