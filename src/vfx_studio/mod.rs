@@ -1,3 +1,4 @@
+pub mod editor_bridge;
 pub mod mobile_panel;
 pub mod presets;
 
